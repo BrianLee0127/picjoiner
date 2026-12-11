@@ -1,0 +1,522 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>PicJoiner — Before / After</title>
+<style>
+  :root {
+    --bg: #0f1115; --panel: #171a21; --line: #2a2f3a; --text: #e8eaef; --muted: #9aa3b2;
+    --accent: #4f8cff; --danger: #ff5d5d;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text);
+    font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { padding: 12px 16px; border-bottom: 1px solid var(--line); display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+  header h1 { margin: 0; font-size: 18px; }
+  header p { margin: 0; color: var(--muted); font-size: 13px; }
+  main { display: grid; grid-template-columns: 1fr 320px; gap: 16px; padding: 16px; align-items: start; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; padding: 10px; } }
+
+  #board-wrap { min-width: 0; display: flex; justify-content: center; }
+  #board { display: grid; border-radius: 6px; }
+  #board canvas { display: block; cursor: pointer; border-radius: 2px; outline: 2px solid transparent; outline-offset: -2px; }
+  #board canvas.has-img { cursor: grab; touch-action: none; }
+  #board canvas.has-img:active { cursor: grabbing; }
+  #board canvas.selected { outline-color: var(--accent); }
+  #board canvas.drop { outline-color: #42d392; }
+
+  aside { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; display: flex; flex-direction: column; gap: 14px; }
+  @media (min-width: 901px) { aside { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow: auto; } }
+  fieldset { border: 0; border-top: 1px solid var(--line); margin: 0; padding: 12px 0 0; display: grid; gap: 8px; }
+  fieldset:first-child { border-top: 0; padding-top: 0; }
+  legend { font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); padding: 0 0 4px; }
+  label.row { display: grid; grid-template-columns: 92px 1fr; align-items: center; gap: 8px; }
+  label.check { display: flex; align-items: center; gap: 8px; }
+  select, input[type=text], input[type=color] { width: 100%; background: #0f1218; color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font: inherit; }
+  input[type=color] { padding: 2px; height: 32px; }
+  input[type=range] { width: 100%; accent-color: var(--accent); }
+  .names { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .btns { display: flex; flex-wrap: wrap; gap: 6px; }
+  button { background: #232836; color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 7px 10px; font: inherit; cursor: pointer; }
+  button:hover:not(:disabled) { border-color: #3d4556; }
+  button:disabled { opacity: .45; cursor: default; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  button.danger { color: var(--danger); }
+  button.wide { width: 100%; padding: 10px; }
+  .hint { color: var(--muted); font-size: 12px; margin: 0; }
+  #sel-name { font-weight: 600; }
+</style>
+</head>
+<body>
+<header>
+  <h1>PicJoiner</h1>
+  <p>Build before/after comparison images. Your photos stay on your device — nothing is uploaded.</p>
+</header>
+
+<main>
+  <section id="board-wrap"><div id="board"></div></section>
+
+  <aside>
+    <fieldset>
+      <legend>Photos</legend>
+      <button class="primary wide" id="load-many">Add photos…</button>
+      <p class="hint">Fills empty slots in reading order. Or tap / drop onto a single slot. Drag to move, scroll or pinch to zoom.</p>
+    </fieldset>
+
+    <fieldset>
+      <legend>Layout</legend>
+      <label class="row">Views
+        <select id="layout">
+          <option value="lr">Left + Right</option>
+          <option value="lfr">Left + Front + Right</option>
+          <option value="lfrt">Left + Front + Right + Top</option>
+          <option value="f">Single view</option>
+        </select>
+      </label>
+      <label class="row">Cell shape
+        <select id="aspect">
+          <option value="0.75">Portrait 3:4</option>
+          <option value="0.8">Portrait 4:5</option>
+          <option value="0.6667">Portrait 2:3</option>
+          <option value="1">Square 1:1</option>
+          <option value="1.3333">Landscape 4:3</option>
+        </select>
+      </label>
+      <label class="check"><input type="checkbox" id="transpose"> Before / After as rows</label>
+      <label class="row">Gap <input type="range" id="gap" min="0" max="8" step="0.25"></label>
+      <label class="row">Background <input type="color" id="bg"></label>
+    </fieldset>
+
+    <fieldset>
+      <legend>Labels</legend>
+      <label class="check"><input type="checkbox" id="labels"> Show labels on image</label>
+      <div class="names" id="names"></div>
+    </fieldset>
+
+    <fieldset id="sel-panel">
+      <legend>Selected photo</legend>
+      <div id="sel-name" class="hint">Tap a slot to select it</div>
+      <label class="row">Zoom <input type="range" id="zoom" min="0.2" max="6" step="0.01"></label>
+      <label class="row">Tilt <input type="range" id="rot" min="-45" max="45" step="0.25"></label>
+      <div class="btns">
+        <button id="b-rot90" title="Rotate 90°">⟳ 90°</button>
+        <button id="b-flip" title="Mirror horizontally">⇋ Mirror</button>
+        <button id="b-reset">Reset</button>
+        <button id="b-replace">Replace…</button>
+        <button id="b-remove" class="danger">Remove</button>
+      </div>
+      <label class="check"><input type="checkbox" id="onion"> Ghost the other photo over this one (to align)</label>
+      <label class="check"><input type="checkbox" id="guides"> Show alignment grid</label>
+      <p class="hint">Ghost and grid are only shown while editing — not in the saved image.</p>
+    </fieldset>
+
+    <fieldset>
+      <legend>Export</legend>
+      <label class="row">Cell width
+        <select id="outw">
+          <option value="600">600 px</option>
+          <option value="1000">1000 px</option>
+          <option value="1600">1600 px</option>
+        </select>
+      </label>
+      <button class="primary wide" id="download">Download JPG</button>
+      <button class="wide" id="share" hidden>Share…</button>
+    </fieldset>
+  </aside>
+</main>
+
+<input type="file" id="picker" accept="image/*" hidden>
+<input type="file" id="picker-many" accept="image/*" multiple hidden>
+
+<script>
+(() => {
+  const LAYOUTS = { lr: ['L', 'R'], lfr: ['L', 'F', 'R'], lfrt: ['L', 'F', 'R', 'T'], f: ['F'] };
+  const PHASES = ['B', 'A'];
+  const DEFAULTS = {
+    layout: 'lr', aspect: 0.75, transpose: false, gap: 1.5, bg: '#111111', labels: true,
+    guides: false, onion: false, outW: 1000,
+    names: { B: 'Before', A: 'After', L: 'Left', F: 'Front', R: 'Right', T: 'Top' },
+  };
+  const state = loadSettings();
+  const slots = {};           // key "L-B" -> { img, zoom, ox, oy, rot, flip }
+  let selected = null;        // slot key
+  let canvases = {};          // key -> canvas
+  let pickTarget = null;
+
+  const $ = (id) => document.getElementById(id);
+  const board = $('board');
+
+  function loadSettings() {
+    try {
+      const s = JSON.parse(localStorage.getItem('picjoiner') || '{}');
+      return { ...DEFAULTS, ...s, names: { ...DEFAULTS.names, ...(s.names || {}) } };
+    } catch { return structuredClone(DEFAULTS); }
+  }
+  function saveSettings() { localStorage.setItem('picjoiner', JSON.stringify(state)); }
+
+  // ---------- grid model ----------
+  function grid() {
+    const views = LAYOUTS[state.layout];
+    const rows = state.transpose ? PHASES.length : views.length;
+    const cols = state.transpose ? views.length : PHASES.length;
+    const list = [];
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+      const view = state.transpose ? views[c] : views[r];
+      const phase = state.transpose ? PHASES[r] : PHASES[c];
+      list.push({ key: `${view}-${phase}`, view, phase, r, c });
+    }
+    return { rows, cols, list, single: views.length === 1 };
+  }
+  const cellLabel = (cell, single) =>
+    single ? state.names[cell.phase] : `${state.names[cell.phase]} · ${state.names[cell.view]}`;
+  const counterpart = (key) => { const [v, p] = key.split('-'); return `${v}-${p === 'B' ? 'A' : 'B'}`; };
+
+  // ---------- drawing ----------
+  function drawPhoto(ctx, W, H, s) {
+    const { img } = s;
+    const iw = img.naturalWidth, ih = img.naturalHeight;
+    const quarter = Math.round(s.rot90 / 90) % 2 !== 0;
+    const fw = quarter ? ih : iw, fh = quarter ? iw : ih;
+    const scale = Math.max(W / fw, H / fh) * s.zoom;
+    ctx.save();
+    ctx.translate(W / 2 + s.ox * W, H / 2 + s.oy * H);
+    ctx.rotate((s.rot + s.rot90) * Math.PI / 180);
+    ctx.scale(s.flip ? -scale : scale, scale);
+    ctx.drawImage(img, -iw / 2, -ih / 2);
+    ctx.restore();
+  }
+
+  function drawCell(ctx, W, H, cell, single, preview) {
+    const s = slots[cell.key];
+    ctx.save();
+    ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.clip();
+    ctx.fillStyle = '#20242d'; ctx.fillRect(0, 0, W, H);
+    ctx.imageSmoothingQuality = 'high';
+    if (s) drawPhoto(ctx, W, H, s);
+
+    if (preview && state.onion && cell.key === selected) {
+      const o = slots[counterpart(cell.key)];
+      if (o && s) { ctx.globalAlpha = 0.45; drawPhoto(ctx, W, H, o); ctx.globalAlpha = 1; }
+    }
+    if (preview && state.guides && s) {
+      ctx.strokeStyle = 'rgba(255,255,255,.45)'; ctx.lineWidth = Math.max(1, W / 400);
+      ctx.beginPath();
+      for (let i = 1; i < 6; i++) {
+        const x = (W * i) / 6, y = (H * i) / 6;
+        ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.moveTo(0, y); ctx.lineTo(W, y);
+      }
+      ctx.stroke();
+    }
+    if (preview && !s) {
+      ctx.fillStyle = '#7d8696'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.font = `600 ${Math.round(W * 0.07)}px system-ui, sans-serif`;
+      ctx.fillText('+', W / 2, H / 2 - W * 0.08);
+      ctx.font = `${Math.round(W * 0.05)}px system-ui, sans-serif`;
+      ctx.fillText(`Add ${cellLabel(cell, single)}`, W / 2, H / 2 + W * 0.02);
+    }
+    if (state.labels) {
+      const text = cellLabel(cell, single);
+      const fs = Math.max(10, Math.round(W * 0.052));
+      ctx.font = `600 ${fs}px system-ui, -apple-system, sans-serif`;
+      const pad = fs * 0.45, m = fs * 0.5;
+      const tw = ctx.measureText(text).width;
+      ctx.fillStyle = 'rgba(0,0,0,.6)';
+      ctx.beginPath();
+      ctx.roundRect ? ctx.roundRect(m, m, tw + pad * 2, fs + pad * 2, fs * 0.3) : ctx.rect(m, m, tw + pad * 2, fs + pad * 2);
+      ctx.fill();
+      ctx.fillStyle = '#fff'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      ctx.fillText(text, m + pad, m + pad + fs / 2 + fs * 0.04);
+    }
+    ctx.restore();
+  }
+
+  function redraw(key) {
+    const { list, single } = grid();
+    for (const cell of list) {
+      if (key && cell.key !== key && !(state.onion && cell.key === selected)) continue;
+      const cv = canvases[cell.key];
+      if (!cv) continue;
+      const ctx = cv.getContext('2d');
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      drawCell(ctx, cv.width, cv.height, cell, single, true);
+      cv.classList.toggle('has-img', !!slots[cell.key]);
+      cv.classList.toggle('selected', cell.key === selected);
+    }
+  }
+
+  // ---------- board layout ----------
+  function build() {
+    const { rows, cols, list } = grid();
+    board.innerHTML = '';
+    canvases = {};
+    board.style.gridTemplateColumns = `repeat(${cols}, auto)`;
+    for (const cell of list) {
+      const cv = document.createElement('canvas');
+      cv.dataset.key = cell.key;
+      attachInteractions(cv, cell.key);
+      canvases[cell.key] = cv;
+      board.appendChild(cv);
+    }
+    if (selected && !list.some((c) => c.key === selected)) selected = null;
+    resize();
+    syncPanel();
+  }
+
+  function resize() {
+    const { rows, cols } = grid();
+    const wrap = $('board-wrap');
+    const availW = wrap.clientWidth;
+    const availH = window.innerWidth > 900 ? window.innerHeight - wrap.getBoundingClientRect().top - 16 : Infinity;
+    const g = state.gap / 100; // gap as fraction of cell width
+    // total width = cols*cw + (cols+1)*g*cw
+    let cw = availW / (cols + (cols + 1) * g);
+    const ch = cw / state.aspect;
+    const totalH = rows * ch + (rows + 1) * g * cw;
+    if (totalH > availH) cw *= availH / totalH;
+    cw = Math.floor(Math.max(60, cw));
+    const chh = Math.round(cw / state.aspect);
+    const gp = Math.round(g * cw);
+    board.style.gap = `${gp}px`;
+    board.style.padding = `${gp}px`;
+    board.style.background = state.bg;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    for (const cv of Object.values(canvases)) {
+      cv.style.width = `${cw}px`; cv.style.height = `${chh}px`;
+      cv.width = Math.round(cw * dpr); cv.height = Math.round(chh * dpr);
+    }
+    redraw();
+  }
+
+  // ---------- interactions ----------
+  function attachInteractions(cv, key) {
+    const ptrs = new Map();
+    let last = null, moved = 0;
+
+    const gesture = () => {
+      const p = [...ptrs.values()];
+      if (p.length === 1) return { x: p[0].x, y: p[0].y, d: null };
+      const [a, b] = p;
+      return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: Math.hypot(a.x - b.x, a.y - b.y) };
+    };
+
+    cv.addEventListener('pointerdown', (e) => {
+      select(key);
+      if (!slots[key]) return;
+      cv.setPointerCapture(e.pointerId);
+      ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      last = gesture(); moved = 0;
+    });
+    cv.addEventListener('pointermove', (e) => {
+      if (!ptrs.has(e.pointerId)) return;
+      ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      const g = gesture(), s = slots[key];
+      if (!s) return;
+      const rect = cv.getBoundingClientRect();
+      if (last && (last.d === null) === (g.d === null)) {
+        s.ox += (g.x - last.x) / rect.width;
+        s.oy += (g.y - last.y) / rect.height;
+        moved += Math.abs(g.x - last.x) + Math.abs(g.y - last.y);
+        if (g.d && last.d) zoomAt(s, g.d / last.d, g.x, g.y, rect);
+        redraw(key); syncPanel();
+      }
+      last = g;
+    });
+    const end = (e) => { ptrs.delete(e.pointerId); last = ptrs.size ? gesture() : null; };
+    cv.addEventListener('pointerup', end);
+    cv.addEventListener('pointercancel', end);
+
+    cv.addEventListener('click', () => { if (!slots[key]) openPicker(key); });
+
+    cv.addEventListener('wheel', (e) => {
+      const s = slots[key];
+      if (!s) return;
+      e.preventDefault();
+      select(key);
+      zoomAt(s, Math.exp(-e.deltaY * 0.0015), e.clientX, e.clientY, cv.getBoundingClientRect());
+      redraw(key); syncPanel();
+    }, { passive: false });
+
+    cv.addEventListener('dragover', (e) => { e.preventDefault(); cv.classList.add('drop'); });
+    cv.addEventListener('dragleave', () => cv.classList.remove('drop'));
+    cv.addEventListener('drop', (e) => {
+      e.preventDefault(); cv.classList.remove('drop');
+      const files = [...e.dataTransfer.files].filter((f) => f.type.startsWith('image/'));
+      if (files.length === 1) loadInto(key, files[0]);
+      else if (files.length > 1) loadMany(files, key);
+    });
+  }
+
+  function zoomAt(s, f, clientX, clientY, rect) {
+    const nz = Math.min(10, Math.max(0.2, s.zoom * f));
+    f = nz / s.zoom;
+    // point under the cursor, relative to cell centre, in cell-normalised units
+    const px = (clientX - rect.left) / rect.width - 0.5;
+    const py = (clientY - rect.top) / rect.height - 0.5;
+    s.ox = px + (s.ox - px) * f;
+    s.oy = py + (s.oy - py) * f;
+    s.zoom = nz;
+  }
+
+  function select(key) {
+    if (selected === key) return;
+    const prev = selected;
+    selected = key;
+    redraw(prev); redraw(key);
+    syncPanel();
+  }
+
+  // ---------- loading ----------
+  function openPicker(key) { pickTarget = key; $('picker').value = ''; $('picker').click(); }
+
+  async function readImage(file) {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.src = url;
+    try { await img.decode(); } catch (err) { URL.revokeObjectURL(url); throw err; }
+    return img;
+  }
+
+  async function loadInto(key, file) {
+    try {
+      const img = await readImage(file);
+      const old = slots[key];
+      if (old) URL.revokeObjectURL(old.img.src);
+      slots[key] = { img, zoom: 1, ox: 0, oy: 0, rot: 0, rot90: 0, flip: false };
+      selected = key;
+      redraw(); syncPanel();
+    } catch {
+      alert(`Could not open "${file.name}". Try a JPG or PNG.`);
+    }
+  }
+
+  async function loadMany(files, startKey) {
+    const order = grid().list.map((c) => c.key);
+    let targets = order.filter((k) => !slots[k]);
+    if (startKey) {
+      const i = order.indexOf(startKey);
+      targets = [...order.slice(i), ...order.slice(0, i)].filter((k) => k === startKey || !slots[k]);
+    }
+    const sorted = [...files].sort((a, b) => a.lastModified - b.lastModified || a.name.localeCompare(b.name));
+    for (let i = 0; i < sorted.length && i < targets.length; i++) await loadInto(targets[i], sorted[i]);
+    if (sorted.length > targets.length) alert(`${sorted.length - targets.length} photo(s) didn't fit — no empty slots left.`);
+  }
+
+  $('picker').addEventListener('change', (e) => { const f = e.target.files[0]; if (f && pickTarget) loadInto(pickTarget, f); });
+  $('picker-many').addEventListener('change', (e) => { if (e.target.files.length) loadMany(e.target.files); });
+  $('load-many').addEventListener('click', () => { $('picker-many').value = ''; $('picker-many').click(); });
+
+  // ---------- panel ----------
+  function syncPanel() {
+    const s = selected && slots[selected];
+    const { list, single } = grid();
+    const cell = list.find((c) => c.key === selected);
+    $('sel-name').textContent = cell ? cellLabel(cell, single) + (s ? '' : ' (empty)') : 'Tap a slot to select it';
+    for (const id of ['zoom', 'rot', 'b-rot90', 'b-flip', 'b-reset', 'b-remove']) $(id).disabled = !s;
+    $('b-replace').disabled = !cell;
+    if (s) { $('zoom').value = s.zoom; $('rot').value = s.rot; }
+    const hasAny = Object.keys(slots).length > 0;
+    $('download').disabled = !hasAny;
+    $('share').disabled = !hasAny;
+  }
+
+  const withSel = (fn) => () => { const s = slots[selected]; if (s) { fn(s); redraw(selected); syncPanel(); } };
+  $('zoom').addEventListener('input', (e) => {
+    const s = slots[selected]; if (!s) return;
+    const f = +e.target.value / s.zoom;
+    s.ox *= f; s.oy *= f; s.zoom = +e.target.value;   // zoom about cell centre
+    redraw(selected);
+  });
+  $('rot').addEventListener('input', withSel((s) => { s.rot = +$('rot').value; }));
+  $('b-rot90').addEventListener('click', withSel((s) => { s.rot90 = (s.rot90 + 90) % 360; }));
+  $('b-flip').addEventListener('click', withSel((s) => { s.flip = !s.flip; }));
+  $('b-reset').addEventListener('click', withSel((s) => Object.assign(s, { zoom: 1, ox: 0, oy: 0, rot: 0, rot90: 0, flip: false })));
+  $('b-replace').addEventListener('click', () => selected && openPicker(selected));
+  $('b-remove').addEventListener('click', () => {
+    const s = slots[selected]; if (!s) return;
+    URL.revokeObjectURL(s.img.src); delete slots[selected];
+    redraw(); syncPanel();
+  });
+
+  function bindSetting(id, prop, parse, rebuild) {
+    const el = $(id);
+    const isCheck = el.type === 'checkbox';
+    if (isCheck) el.checked = state[prop]; else el.value = state[prop];
+    el.addEventListener(isCheck || el.tagName === 'SELECT' ? 'change' : 'input', () => {
+      state[prop] = isCheck ? el.checked : parse(el.value);
+      saveSettings();
+      if (rebuild === 'build') { build(); renderNames(); }
+      else if (rebuild === 'resize') resize();
+      else redraw();
+    });
+  }
+  bindSetting('layout', 'layout', String, 'build');
+  bindSetting('aspect', 'aspect', Number, 'resize');
+  bindSetting('transpose', 'transpose', null, 'build');
+  bindSetting('gap', 'gap', Number, 'resize');
+  bindSetting('bg', 'bg', String, 'resize');
+  bindSetting('labels', 'labels', null);
+  bindSetting('guides', 'guides', null);
+  bindSetting('onion', 'onion', null);
+  bindSetting('outw', 'outW', Number);
+
+  function renderNames() {
+    const keys = ['B', 'A', ...LAYOUTS[state.layout]];
+    const box = $('names');
+    box.innerHTML = '';
+    for (const k of keys) {
+      const inp = document.createElement('input');
+      inp.type = 'text'; inp.value = state.names[k]; inp.placeholder = DEFAULTS.names[k];
+      inp.setAttribute('aria-label', `Label for ${DEFAULTS.names[k]}`);
+      inp.addEventListener('input', () => { state.names[k] = inp.value; saveSettings(); redraw(); syncPanel(); });
+      box.appendChild(inp);
+    }
+  }
+
+  // ---------- export ----------
+  function renderExport() {
+    const { rows, cols, list, single } = grid();
+    const cw = state.outW, ch = Math.round(cw / state.aspect);
+    const g = Math.round((state.gap / 100) * cw);
+    const out = document.createElement('canvas');
+    out.width = cols * cw + (cols + 1) * g;
+    out.height = rows * ch + (rows + 1) * g;
+    const ctx = out.getContext('2d');
+    ctx.fillStyle = state.bg; ctx.fillRect(0, 0, out.width, out.height);
+    for (const cell of list) {
+      ctx.save();
+      ctx.translate(g + cell.c * (cw + g), g + cell.r * (ch + g));
+      drawCell(ctx, cw, ch, cell, single, false);
+      ctx.restore();
+    }
+    return new Promise((res) => out.toBlob(res, 'image/jpeg', 0.92));
+  }
+  const fileName = () => `compare-${new Date().toISOString().slice(0, 10)}.jpg`;
+
+  $('download').addEventListener('click', async () => {
+    const blob = await renderExport();
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = fileName();
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  });
+
+  if (navigator.canShare && navigator.canShare({ files: [new File([''], 'x.jpg', { type: 'image/jpeg' })] })) {
+    $('share').hidden = false;
+    $('share').addEventListener('click', async () => {
+      const blob = await renderExport();
+      const file = new File([blob], fileName(), { type: 'image/jpeg' });
+      try { await navigator.share({ files: [file] }); } catch { /* cancelled */ }
+    });
+  }
+
+  // ---------- start ----------
+  let lastW = 0;
+  new ResizeObserver(() => { const w = $('board-wrap').clientWidth; if (w !== lastW) { lastW = w; resize(); } }).observe($('board-wrap'));
+  window.addEventListener('resize', resize);
+  renderNames();
+  build();
+})();
+</script>
+</body>
+</html>
