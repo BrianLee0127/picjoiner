@@ -2,8 +2,9 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PicJoiner — Before / After</title>
+<meta name="claude:search" content="A photo joiner that lays before and after pictures side by side in a grid, with labels such as Before · Left and After · Right. You add photos, drag and zoom each one to line them up, optionally ghosting one photo over its pair, then save the combined image as a JPG. Dark interface with a settings panel beside the grid; similar to a collage or comparison-image maker.">
 <style>
   :root {
     --bg: #0f1115; --panel: #171a21; --line: #2a2f3a; --text: #e8eaef; --muted: #9aa3b2;
@@ -46,6 +47,12 @@
   button.wide { width: 100%; padding: 10px; }
   .hint { color: var(--muted); font-size: 12px; margin: 0; }
   #sel-name { font-weight: 600; }
+  #msg { color: #ffb454; font-size: 12px; margin: 0; }
+  #msg:empty { display: none; }
+  #preview { position: fixed; inset: 0; background: rgba(0,0,0,.88); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 16px; z-index: 10; }
+  #preview[hidden] { display: none; }
+  #preview img { max-width: 100%; max-height: calc(100vh - 120px); object-fit: contain; border-radius: 4px; }
+  #preview p { margin: 0; color: var(--muted); text-align: center; }
 </style>
 </head>
 <body>
@@ -62,6 +69,7 @@
       <legend>Photos</legend>
       <button class="primary wide" id="load-many">Add photos…</button>
       <p class="hint">Fills empty slots in reading order. Or tap / drop onto a single slot. Drag to move, scroll or pinch to zoom.</p>
+      <p id="msg" role="status"></p>
     </fieldset>
 
     <fieldset>
@@ -126,6 +134,12 @@
   </aside>
 </main>
 
+<div id="preview" hidden>
+  <img alt="Combined comparison image">
+  <p>Press and hold (or right-click) the image to save it.</p>
+  <button id="preview-close">Close</button>
+</div>
+
 <input type="file" id="picker" accept="image/*" hidden>
 <input type="file" id="picker-many" accept="image/*" multiple hidden>
 
@@ -146,6 +160,13 @@
 
   const $ = (id) => document.getElementById(id);
   const board = $('board');
+  let msgTimer;
+  const say = (t) => { $('msg').textContent = t; clearTimeout(msgTimer); msgTimer = setTimeout(() => { $('msg').textContent = ''; }, 6000); };
+
+  // Inside a claude.ai artifact, files are saved through the platform's downloads capability.
+  const inArtifact = !!(window.claude && window.claude.use);
+  let dlCap = null;
+  if (inArtifact) window.claude.use('downloads').then((d) => { dlCap = d; }).catch(() => {});
 
   function loadSettings() {
     try {
@@ -386,7 +407,7 @@
       selected = key;
       redraw(); syncPanel();
     } catch {
-      alert(`Could not open "${file.name}". Try a JPG or PNG.`);
+      say(`Could not open "${file.name}". Try a JPG or PNG.`);
     }
   }
 
@@ -399,7 +420,7 @@
     }
     const sorted = [...files].sort((a, b) => a.lastModified - b.lastModified || a.name.localeCompare(b.name));
     for (let i = 0; i < sorted.length && i < targets.length; i++) await loadInto(targets[i], sorted[i]);
-    if (sorted.length > targets.length) alert(`${sorted.length - targets.length} photo(s) didn't fit — no empty slots left.`);
+    if (sorted.length > targets.length) say(`${sorted.length - targets.length} photo(s) didn't fit — no empty slots left.`);
   }
 
   $('picker').addEventListener('change', (e) => { const f = e.target.files[0]; if (f && pickTarget) loadInto(pickTarget, f); });
@@ -493,15 +514,29 @@
   }
   const fileName = () => `compare-${new Date().toISOString().slice(0, 10)}.jpg`;
 
+  function showPreview(blob) {
+    const img = $('preview').querySelector('img');
+    if (img.src) URL.revokeObjectURL(img.src);
+    img.src = URL.createObjectURL(blob);
+    $('preview').hidden = false;
+  }
+  $('preview-close').addEventListener('click', () => { $('preview').hidden = true; });
+
   $('download').addEventListener('click', async () => {
     const blob = await renderExport();
+    if (dlCap) {
+      try { await dlCap.save({ filename: fileName(), data: blob }); }
+      catch (err) { if (err && err.code !== 'declined') showPreview(blob); }
+      return;
+    }
+    if (inArtifact) { showPreview(blob); return; }
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob); a.download = fileName();
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   });
 
-  if (navigator.canShare && navigator.canShare({ files: [new File([''], 'x.jpg', { type: 'image/jpeg' })] })) {
+  if (!inArtifact && navigator.canShare && navigator.canShare({ files: [new File([''], 'x.jpg', { type: 'image/jpeg' })] })) {
     $('share').hidden = false;
     $('share').addEventListener('click', async () => {
       const blob = await renderExport();
